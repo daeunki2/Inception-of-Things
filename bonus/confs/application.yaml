@@ -1,0 +1,22 @@
+# Argo CD Application: [BONUS] 로컬 GitLab 저장소를 감시해서 dev 네임스페이스에 자동 배포
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: wil-playground
+  namespace: argocd
+spec:
+  project: default
+  source:
+    # [BONUS] p3: https://github.com/BEAN4222/iotp3.git (인터넷의 GitHub)
+    #         변경: 클러스터 내부 DNS로 로컬 GitLab Service에 바로 접속
+    #         Argo CD도 클러스터 안에 있어서 VM IP나 외부 포트를 거칠 필요가 없음
+    repoURL: http://gitlab.gitlab.svc.cluster.local:8929/root/suna-iot.git
+    targetRevision: HEAD
+    path: .            # yaml 파일들이 저장소 루트에 있음
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: dev
+  syncPolicy:
+    automated:
+      prune: true      # 저장소에서 지운 리소스는 클러스터에서도 삭제
+      selfHeal: true   # 클러스터에서 손으로 바꾼 건 저장소 상태로 되돌림
