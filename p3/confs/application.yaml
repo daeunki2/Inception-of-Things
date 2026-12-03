@@ -9,7 +9,7 @@ spec:
   project: default
 
   source:
-    repoURL: https://github.com/BEAN4222/iotp3.git
+    repoURL: https://github.com/daeunki2/daeunki2-iotp3
     targetRevision: HEAD
     path: .
 
