@@ -1,0 +1,116 @@
+# [BONUS] 새 파일: p3에는 없던 로컬 GitLab (gitlab 네임스페이스)
+#
+# 왜 Helm이 아니라 Deployment인가?
+#   공식 Helm 차트는 v10부터 PostgreSQL / Redis / 오브젝트 스토리지를 내장하지 않아서
+#   전부 따로 설치해야 한다. 공식 이미지 gitlab/gitlab-ce는 전부 컨테이너 하나에 들어 있어
+#   이 파일 하나로 끝나고, :latest 라서 "공식 최신 버전" 요구사항도 만족한다.
+#
+# __GITLAB_HOST__ 는 setup.sh가 sed로 실제 VM 주소로 바꾼 뒤 apply 한다.
+
+# GitLab 데이터 저장소. k3s 기본 StorageClass(local-path)를 사용 → Pod가 재시작돼도 저장소 유지
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: gitlab-data
+  namespace: gitlab
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gitlab
+  namespace: gitlab
+spec:
+  replicas: 1
+  # 볼륨이 ReadWriteOnce라 새 Pod를 띄우기 전에 기존 Pod를 먼저 내려야 함
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: gitlab
+  template:
+    metadata:
+      labels:
+        app: gitlab
+    spec:
+      containers:
+        - name: gitlab
+          image: gitlab/gitlab-ce:latest
+          ports:
+            - containerPort: 8929
+          env:
+            # setup.sh가 만든 Secret에서 root 비밀번호를 받음 (파일에 비밀번호를 적지 않기 위해)
+            - name: GITLAB_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: gitlab-root-password
+                  key: password
+            # gitlab.rb 대신 환경변수로 넣는 설정 (Ruby 코드로 해석됨)
+            #   external_url : 브라우저에 쓰는 주소. 포트까지 적으면 내부 nginx도 그 포트로 뜸
+            #   puma/sidekiq/prometheus : 학습용 VM에 맞게 메모리 사용량 축소
+            - name: GITLAB_OMNIBUS_CONFIG
+              value: |
+                external_url 'http://__GITLAB_HOST__:8929'
+                gitlab_rails['initial_root_password'] = ENV['GITLAB_ROOT_PASSWORD']
+                puma['worker_processes'] = 2
+                sidekiq['concurrency'] = 5
+                prometheus_monitoring['enable'] = false
+          resources:
+            requests:
+              cpu: "1"
+              memory: 4Gi
+          # 첫 부팅은 DB 초기화 때문에 몇 분 걸림 → 최대 30분(10초 x 180회) 기다려 줌
+          # startupProbe가 성공하기 전에는 아래 두 probe가 동작하지 않음
+          startupProbe:
+            httpGet:
+              path: /users/sign_in
+              port: 8929
+            periodSeconds: 10
+            timeoutSeconds: 10
+            failureThreshold: 180
+          readinessProbe:
+            httpGet:
+              path: /users/sign_in
+              port: 8929
+            periodSeconds: 10
+            timeoutSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /users/sign_in
+              port: 8929
+            periodSeconds: 20
+            timeoutSeconds: 10
+            failureThreshold: 10
+          volumeMounts:
+            - { name: data, mountPath: /etc/gitlab, subPath: config }
+            - { name: data, mountPath: /var/opt/gitlab, subPath: data }
+            - { name: data, mountPath: /var/log/gitlab, subPath: logs }
+            - { name: shm, mountPath: /dev/shm }
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: gitlab-data
+        # 공식 문서의 --shm-size 256m 와 같은 설정 (기본 64MB는 GitLab에 부족)
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 256Mi
+---
+# LoadBalancer 타입 → k3d의 -p 8929:8929@loadbalancer 와 연결되어 VM의 8929로 접근
+# 클러스터 안에서는 gitlab.gitlab.svc.cluster.local:8929 로 접근 (Argo CD가 사용)
+apiVersion: v1
+kind: Service
+metadata:
+  name: gitlab
+  namespace: gitlab
+spec:
+  type: LoadBalancer
+  selector:
+    app: gitlab
+  ports:
+    - port: 8929
+      targetPort: 8929

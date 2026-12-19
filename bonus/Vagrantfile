@@ -1,0 +1,37 @@
+# [BONUS] 새 파일: p2 Vagrantfile을 기반으로 GitLab을 돌릴 VM 정의
+#   p3는 VM 안에서 스크립트를 직접 실행했지만, GitLab은 메모리가 많이 필요해서 VM 크기까지 여기서 고정
+LOGIN     = "suna"
+BOX       = "debian/trixie64"
+# [BONUS] p1/p2의 192.168.56.0/24 대신 다른 대역 → 기존 libvirt 네트워크가 남아 있어도 충돌 안 나게
+SERVER_IP = "192.168.57.110"
+CONFS_DIR = "/tmp/confs"
+
+Vagrant.configure("2") do |config|
+  config.vm.box = BOX
+  config.vm.boot_timeout = 900
+  config.vm.synced_folder ".", "/vagrant", disabled: true
+
+  config.vm.provider "libvirt" do |lv|
+    lv.default_prefix = ""
+    # [BONUS] p2: CPU 1 / RAM 2048 → GitLab(최소 4GB) + k3d + Argo CD 를 같이 돌리기 위해 증설
+    lv.cpus = 4
+    lv.memory = 8192
+  end
+
+  # [BONUS] 머신 이름 뒤에 B(Bonus) → p1/p2의 sunaS와 libvirt VM 이름이 겹치지 않게
+  config.vm.define "#{LOGIN}B" do |server|
+    server.vm.hostname = "#{LOGIN}B"
+    server.vm.network "private_network", ip: SERVER_IP,
+      libvirt__network_name: "iot-bonus",
+      libvirt__forward_mode: "none"
+
+    server.vm.provision "shell", inline: "rm -rf #{CONFS_DIR}"
+    server.vm.provision "file", source: "confs", destination: CONFS_DIR
+
+    # [BONUS] p2의 server.sh 대신 p3의 install.sh → setup.sh 순서로 실행
+    server.vm.provision "shell", path: "scripts/install.sh"
+    # [BONUS] GITLAB_HOST를 넘겨서 GitLab의 external_url이 호스트에서 접속 가능한 VM IP가 되게 함
+    server.vm.provision "shell", path: "scripts/setup.sh",
+      args: [CONFS_DIR], env: { "GITLAB_HOST" => SERVER_IP }
+  end
+end

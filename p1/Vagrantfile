@@ -1,31 +1,46 @@
+require "securerandom"
+require "fileutils"
+
+LOGIN     = "suna"
+BOX       = "debian/trixie64"
+SERVER_IP = "192.168.56.110"
+WORKER_IP = "192.168.56.111"
+
+TOKEN_FILE = File.join(File.dirname(__FILE__), "confs", "k3s_token")
+unless File.exist?(TOKEN_FILE)
+  FileUtils.mkdir_p(File.dirname(TOKEN_FILE))
+  File.write(TOKEN_FILE, SecureRandom.hex(32))
+end
+K3S_TOKEN = File.read(TOKEN_FILE).strip
+
 Vagrant.configure("2") do |config|
+  config.vm.box = BOX
+  config.vm.boot_timeout = 900
+  config.vm.synced_folder".","/vagrant",disabled:true
 
-	config.vm.box = "bento/ubuntu-24.04"
+  config.vm.provider "libvirt" do |lv|
+    lv.default_prefix = ""
+    lv.cpus = 1
+    lv.memory = 2048
+  end
 
-	# Server
-	config.vm.define "daeunki2S" do |server|
-		server.vm.hostname = "daeunki2S"
-		server.vm.network "private_network", ip: "192.168.56.110"
+  # Server
+  config.vm.define "#{LOGIN}S" do |server|
+    server.vm.hostname = "#{LOGIN}S"
+    server.vm.network "private_network", ip: SERVER_IP,
+      libvirt__network_name: "iot-p1",
+      libvirt__forward_mode: "none"
+    server.vm.provision "shell", path: "scripts/server.sh",
+      args: [SERVER_IP], env: { "K3S_TOKEN" => K3S_TOKEN }
+  end
 
-	server.vm.provider "virtualbox" do |v|
-		v.name = "daeunki2S"
-		v.cpus = 1
-		v.memory = 1024
-	end
-
-	server.vm.provision "shell", path: "scripts/server.sh"
-	end
-
-	# Worker
-	config.vm.define "daeunki2SW" do |worker|
-		worker.vm.hostname = "daeunki2SW"
-		worker.vm.network "private_network", ip: "192.168.56.111"
-
-		worker.vm.provider "virtualbox" do |v|
-		v.name = "daeunki2SW"
-		v.cpus = 1
-		v.memory = 1024
-		end
-	worker.vm.provision "shell", path: "scripts/worker.sh"
-	end
+  # ServerWorker
+  config.vm.define "#{LOGIN}SW" do |worker|
+    worker.vm.hostname = "#{LOGIN}SW"
+    worker.vm.network "private_network", ip: WORKER_IP,
+      libvirt__network_name: "iot-p1",
+      libvirt__forward_mode: "none"
+    worker.vm.provision "shell", path: "scripts/agent.sh",
+      args: [SERVER_IP, WORKER_IP], env: { "K3S_TOKEN" => K3S_TOKEN }
+  end
 end
