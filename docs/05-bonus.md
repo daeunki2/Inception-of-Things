@@ -1,4 +1,4 @@
-# 05-2 · 보너스 구현과 실습 — 로컬 GitLab을 배포 원본으로 사용하기
+# 05-2 · 보너스 구현과 실습 — 로컬 GitLab을 Argo CD에 연결하기
 
 [이전 — 보너스 문제와 원리](05-bonus-why.md) · [문서 목록](../README.md) · [다음 — 문제 해결](06-troubleshooting.md)
 
@@ -13,6 +13,12 @@
 3. [GitLab 설정](../bonus/confs/gitlab.yaml)은 `gitlab/gitlab-ce:latest`를 사용한다. 10 GiB PVC에 설정, 데이터, 로그를 저장한다. Pod가 교체돼도 같은 볼륨을 다시 사용할 수 있다.
 4. GitLab이 준비되면 GitHub의 기본 브랜치를 로컬 `root/chanypar-iot`로 복사한다. 로컬 저장소의 HEAD가 정상 조회되면 재복사를 건너뛴다.
 5. [저장소 인증 정보](../bonus/confs/gitlab-repo.yaml)와 [Application](../bonus/confs/application.yaml)을 적용한다. 두 파일은 같은 클러스터 내부 주소를 사용한다.
+
+### 개발자와 Argo CD는 어떻게 인증할까?
+
+[구성 스크립트](../bonus/scripts/setup.sh)는 처음에 GitLab 관리자 암호를 생성하고 `gitlab` 네임스페이스의 `gitlab-root-password`에 저장한다. GitLab 컨테이너는 이 값을 초기 설정에 사용한다.
+
+Argo CD는 별도로 `argocd` 네임스페이스의 `gitlab-repo` Secret을 읽는다. 스크립트는 여기에 같은 관리자 계정 정보를 넣는다. 이 실습은 HTTP와 관리자 계정을 사용하므로 사내 운영 환경에 그대로 옮기기에는 권한 범위가 크다.
 
 ## 2. 호스트 VM에서 실행
 
@@ -43,6 +49,15 @@ PVC의 기대 상태는 `Bound`다. GitLab의 실제 버전은 관리자 화면�
 | 호스트 VM의 Argo CD 사용자 | `https://192.168.57.110:8443` |
 | 클러스터 내부의 Argo CD | `http://gitlab.gitlab.svc.cluster.local:8929/root/chanypar-iot.git` |
 
+보너스 게스트에서 암호를 출력하지 않고 Argo CD에 등록한 저장소 주소만 조회한다.
+
+```bash
+kubectl -n argocd get secret gitlab-repo -o jsonpath='{.data.url}' | base64 -d
+echo
+```
+
+위 주소가 Application의 `repoURL`과 같은지 확인한다. 주소가 일치하더라도 실제로 읽을 수 있는지는 다음 단계에서 로컬 커밋이 반영되는지로 판단한다.
+
 ### 직접 확인 — GitLab의 데이터는 어디에 남을까?
 
 보너스 게스트에서 다음 명령으로 GitLab 컨테이너의 경로가 어떤 저장 공간에 연결되는지 확인한다.
@@ -57,8 +72,20 @@ Deployment의 `Mounts`에서 `/etc/gitlab`, `/var/opt/gitlab`, `/var/log/gitlab`
 
 반면 `/dev/shm`은 메모리 기반 `emptyDir`이다. Pod를 새로 만들면 이 임시 공간은 새로 생긴다. 같은 PVC에 저장한 GitLab 데이터는 새 Pod에서 다시 연결할 수 있지만, 게스트 자체를 삭제할 상황에 대비하려면 별도 백업이 필요하다.
 
-## 4. 로컬 저장소로 시연하고 종료하기
+## 4. GitLab에서만 버전을 바꿔 보기
 
-GitLab에서 `root`로 로그인하고 기본 브랜치의 이미지 태그를 v1에서 v2로 바꾼다. [P3 검증 절차](04-p3.md)의 커밋, 이미지, 응답 확인 명령을 **보너스 게스트 안에서** 실행한다. Argo CD가 읽은 커밋이 로컬 GitLab의 변경과 일치하는지 확인한다.
+1. **호스트 VM의 브라우저**에서 위 GitLab 프로젝트를 열고 `root`로 로그인한다. 최초 복사 시점에 따라 v2로 시작할 수 있다. 이 경우 먼저 GitLab에서 v1으로 변경하고 아래 명령으로 v1 응답을 확인한다.
+2. **GitLab 기본 브랜치**에서 Deployment의 이미지 태그를 `wil42/playground:v2`로 변경하고 커밋 ID를 기록한다. GitHub는 그대로 둔다.
+3. **보너스 게스트**에서 다음 명령으로 동기화 결과와 실제 앱 응답을 비교한다.
+
+```bash
+kubectl -n argocd get application wil-playground -o custom-columns='COMMIT:.status.sync.revision,SYNC:.status.sync.status,HEALTH:.status.health.status'
+kubectl -n dev get pods -o custom-columns='IMAGE:.spec.containers[*].image,READY:.status.containerStatuses[*].ready'
+curl -fsS http://localhost:8888/
+```
+
+GitLab에서만 만든 커밋이 `COMMIT`과 일치하고 준비된 Pod의 이미지와 응답이 모두 v2라면, 로컬 저장소에서 시작한 변경이 앱까지 전달된 것이다.
+
+## 5. 종료
 
 게스트에서 `exit`로 나온 뒤 호스트 VM의 `~/iot/bonus`에서 `vagrant halt`로 종료한다. 게스트를 삭제하면 내부의 GitLab 저장소와 볼륨도 잃을 수 있다.
