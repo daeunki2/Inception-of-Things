@@ -4,6 +4,17 @@
 
 아래는 저장소 설정에서 예상할 수 있는 문제의 진단 순서다. 실제 장애 이력이나 실행 로그는 포함하지 않았다.
 
+## 어디에서 확인할까?
+
+먼저 `hostname`으로 현재 터미널이 어느 머신인지 확인한다. 특히 P3와 보너스는 클러스터 이름과 앱 포트가 같아서 다른 VM에서 명령을 실행해도 정상처럼 보이는 결과가 나올 수 있다.
+
+| 증상 | 확인할 위치 | 처음 비교할 값 |
+|---|---|---|
+| 워커가 목록에 없다 | P1 서버와 워커 | 서버 IP와 에이전트의 접속 대상 |
+| 다른 앱이 열린다 | 호스트 VM과 P2 게스트 | 요청의 Host와 Ingress 규칙 |
+| 커밋 후에도 v1이 표시된다 | P3 호스트 VM 또는 보너스 게스트 | Git 커밋과 Argo CD의 반영 커밋 |
+| GitLab에는 접속되는데 배포가 안 된다 | 보너스 게스트 | Application에 지정한 주소와 저장소 인증용 주소 |
+
 ## P1에서 워커가 보이지 않는다
 
 호스트 VM의 `~/iot/p1`에서 실행한다.
@@ -59,6 +70,7 @@ kubectl config current-context
 구성 스크립트는 root로 실행하며 기존 클러스터가 있으면 생성을 생략한다. 일반 사용자와 root의 설정이 다를 수 있다. 기존 `iot`를 재사용할 때 root의 대상이 `k3d-iot`인지 확인하고 다른 클러스터가 선택되어 있다면 적용을 중단한다. 첫 설치 전에는 아직 컨텍스트가 없을 수 있다.
 
 ```bash
+kubectl -n argocd get application wil-playground -o custom-columns='SOURCE:.spec.source.repoURL,COMMIT:.status.sync.revision,SYNC:.status.sync.status'
 kubectl -n argocd describe application wil-playground
 kubectl -n dev get deployments,pods,svc
 kubectl -n dev get events --sort-by=.metadata.creationTimestamp
