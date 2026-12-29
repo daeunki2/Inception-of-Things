@@ -1,16 +1,8 @@
-# 05 · 보너스 — 로컬 GitLab을 배포 원본으로 사용하기
+# 05-2 · 보너스 구현과 실습 — 로컬 GitLab을 배포 원본으로 사용하기
 
-[이전 — P3](04-p3.md) · [문서 목록](../README.md) · [다음 — 문제 해결](06-troubleshooting.md)
+[이전 — 보너스 문제와 원리](05-bonus-why.md) · [문서 목록](../README.md) · [다음 — 문제 해결](06-troubleshooting.md)
 
 목표는 로컬 GitLab에서 변경한 앱 버전이 `dev`에 자동으로 배포되는 것을 보여주는 것이다. GitHub는 최초에 프로젝트 내용을 가져올 때 사용한다.
-
-```mermaid
-flowchart LR
-    G["GitHub"] -->|최초 복사| L["GitLab · gitlab"]
-    U["개발자"] -->|커밋| L
-    A["Argo CD · argocd"] -->|저장소 조회| L
-    A -->|배포| D["앱 · dev"]
-```
 
 ## 1. 설치 흐름
 

@@ -1,6 +1,6 @@
 # 01 · 호스트 VM 준비
 
-[이전 — 개요](00-overview.md) · [문서 목록](../README.md) · [다음 — P1](02-p1.md)
+[이전 — 개요](00-overview.md) · [문서 목록](../README.md) · [다음 — P1](02-p1-why.md)
 
 목표는 학교 PC 안에 Debian 13 VM `iot-kvm`을 만들고, 그 안에서 다시 Vagrant로 VM을 실행할 수 있게 하는 것이다. 설치 화면을 여는 방법과 사용자별 설정은 [기존 한국어 가이드](../host_vm/GUIDE_KR.md)에 정리되어 있다.
 
