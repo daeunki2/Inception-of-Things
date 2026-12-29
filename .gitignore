@@ -1,0 +1,6 @@
+.vagrant/
+**/confs/k3s_token
+
+# Local assignment brief and Codex notes
+/IOT.pdf
+/AGENTS.md
